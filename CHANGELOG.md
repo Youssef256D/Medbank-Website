@@ -9,6 +9,14 @@ hosted Supabase is the source of truth.
 
 ## [Unreleased]
 
+### 2026-12-03 — Notifications to one university or one organization
+- Admin → Notifications → Audience gains "A university" and "An
+  organization", each with its own picker. The same choice is in the app's
+  Admin → Announcements.
+- Only that university's accounts, or that organization's members, can read
+  the notification (the read policy decides, not the browser); pushes reach
+  their approved students.
+
 ### 2026-11-20 — Admin → ER Shift → Cases
 - New super-admin page `#/admin/er-cases` to add and manage the app's ER Shift
   cases: copy the AI prompt, paste or upload the JSON, check it, save as

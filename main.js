@@ -798,6 +798,8 @@ const state = {
   adminNotificationTargetUserId: "",
   adminNotificationTargetQuery: "",
   adminNotificationTargetYear: 1,
+  adminNotificationTargetUniversityId: "",
+  adminNotificationTargetOrganizationId: "",
   adminNotificationDestinationRoute: "",
   adminNotificationTargetMcqSubject: "",
   adminNotificationTargetMcqTopic: "",
@@ -13497,10 +13499,18 @@ async function createRelationalNotification(notificationPayload, actorUser, user
     };
   }
 
+  if (isNotificationGroupAudience(payload.targetType) && !isUuidValue(payload.targetGroupId)) {
+    return {
+      ok: false,
+      message: `Target ${payload.targetType} is invalid. Notification was saved locally only.`,
+    };
+  }
+
   const creatorProfileId = String(getUserProfileId(user) || "").trim();
   const externalId = buildNotificationExternalId({
     targetType: payload.targetType,
     targetYear: payload.targetYear,
+    targetGroupId: payload.targetGroupId,
     baseId: payload.id,
   });
   const { data, error } = await client
@@ -37462,6 +37472,13 @@ async function loadAdminPopups() {
   }
 }
 
+function refreshAdminNotificationsView() {
+  if (state.route === "admin" && state.adminPage === "notifications") {
+    state.skipNextRouteAnimation = true;
+    render();
+  }
+}
+
 function refreshAdminPopupsView() {
   if (state.route === "admin" && state.adminPage === "popups") {
     state.skipNextRouteAnimation = true;
@@ -41121,6 +41138,25 @@ function renderAdmin() {
     const targetUserSuggestions = targetType === "user"
       ? searchUsersForNotificationTarget(targetUserQuery, users, 8)
       : [];
+    // The university and organization lists, loaded once for this page.
+    ensureUniversitiesLoaded(refreshAdminNotificationsView);
+    if (!state.adminOrganizationsLoadedAt && !state.adminOrganizationsLoading && !state.adminOrganizationsError) {
+      loadAdminOrganizations().then(refreshAdminNotificationsView);
+    }
+    const targetUniversityId = String(state.adminNotificationTargetUniversityId || "").trim().toLowerCase();
+    const targetOrganizationId = String(state.adminNotificationTargetOrganizationId || "").trim().toLowerCase();
+    const renderGroupOptions = (groupType, selectedId) => {
+      const options = getNotificationGroupOptions(groupType);
+      const loading = groupType === "university"
+        ? state.universitiesLoading || !state.universitiesLoadedAt
+        : state.adminOrganizationsLoading || !state.adminOrganizationsLoadedAt;
+      if (!options.length) {
+        return `<option value="">${loading ? "Loading…" : `No ${groupType === "university" ? "universities" : "organizations"} yet`}</option>`;
+      }
+      return `<option value="" ${selectedId ? "" : "selected"}>Choose ${groupType === "university" ? "a university" : "an organization"}</option>${options
+        .map((entry) => `<option value="${escapeHtml(entry.id)}" ${entry.id === selectedId ? "selected" : ""}>${escapeHtml(entry.name)}${entry.hidden ? " (hidden)" : ""}</option>`)
+        .join("")}`;
+    };
     const titleDraft = String(state.adminNotificationTitle || "");
     const bodyDraft = String(state.adminNotificationBody || "");
     const destinationRoute = normalizeNotificationDestinationRoute(state.adminNotificationDestinationRoute);
@@ -41171,12 +41207,26 @@ function renderAdmin() {
     const notificationComposeFormHtml = `
         <form id="admin-notification-form" autocomplete="off">
           <div class="form-row admin-notification-target-row">
-            <label class="admin-notification-target-type-field ${targetType === "year" ? "" : "is-full-width"}" id="admin-notification-target-type-field-wrap">Audience
+            <label class="admin-notification-target-type-field ${targetType === "year" || isNotificationGroupAudience(targetType) ? "" : "is-full-width"}" id="admin-notification-target-type-field-wrap">Audience
               <select name="targetType" id="admin-notification-target-type" ${notificationSending ? "disabled" : ""}>
                 <option value="all" ${targetType === "all" ? "selected" : ""}>All users</option>
+                <option value="university" ${targetType === "university" ? "selected" : ""}>A university</option>
+                <option value="organization" ${targetType === "organization" ? "selected" : ""}>An organization</option>
                 <option value="year" ${targetType === "year" ? "selected" : ""}>Year group</option>
                 <option value="user" ${targetType === "user" ? "selected" : ""}>Specific user</option>
               </select>
+            </label>
+            <label class="admin-notification-target-year-field" id="admin-notification-target-university-field" ${targetType === "university" ? "" : "hidden"}>University
+              <select name="targetUniversityId" id="admin-notification-target-university" ${targetType === "university" && !notificationSending ? "" : "disabled"}>
+                ${renderGroupOptions("university", targetUniversityId)}
+              </select>
+              <small class="subtle">Approved students at this university only.</small>
+            </label>
+            <label class="admin-notification-target-year-field" id="admin-notification-target-organization-field" ${targetType === "organization" ? "" : "hidden"}>Organization
+              <select name="targetOrganizationId" id="admin-notification-target-organization" ${targetType === "organization" && !notificationSending ? "" : "disabled"}>
+                ${renderGroupOptions("organization", targetOrganizationId)}
+              </select>
+              <small class="subtle">Approved students in this organization only.</small>
             </label>
             <label class="admin-notification-target-year-field" id="admin-notification-target-year-field" ${targetType === "year" ? "" : "hidden"}>Target year
               <select name="targetYear" id="admin-notification-target-year" ${targetType === "year" ? "" : "disabled"} ${notificationSending ? "disabled" : ""}>
@@ -43272,6 +43322,10 @@ function wireAdmin() {
     const targetTypeField = document.getElementById("admin-notification-target-type-field-wrap");
     const targetYearSelect = document.getElementById("admin-notification-target-year");
     const targetYearField = document.getElementById("admin-notification-target-year-field");
+    const targetUniversitySelect = document.getElementById("admin-notification-target-university");
+    const targetUniversityField = document.getElementById("admin-notification-target-university-field");
+    const targetOrganizationSelect = document.getElementById("admin-notification-target-organization");
+    const targetOrganizationField = document.getElementById("admin-notification-target-organization-field");
     const targetUserIdInput = document.getElementById("admin-notification-target-user-id");
     const targetUserSearchInput = document.getElementById("admin-notification-target-user-search");
     const targetUserSuggestions = document.getElementById("admin-notification-target-suggestions");
@@ -43403,8 +43457,19 @@ function wireAdmin() {
         state.adminNotificationTargetType = targetType;
       }
       if (targetTypeField) {
-        targetTypeField.classList.toggle("is-full-width", targetType !== "year");
+        targetTypeField.classList.toggle("is-full-width", targetType !== "year" && !isNotificationGroupAudience(targetType));
       }
+      [[targetUniversityField, targetUniversitySelect, "university"], [targetOrganizationField, targetOrganizationSelect, "organization"]]
+        .forEach(([field, select, groupType]) => {
+          const show = targetType === groupType;
+          if (field) {
+            field.hidden = !show;
+            field.classList.toggle("is-hidden", !show);
+          }
+          if (select) {
+            select.disabled = !show || state.adminNotificationSending;
+          }
+        });
       if (targetYearField) {
         const showTargetYear = targetType === "year";
         targetYearField.hidden = !showTargetYear;
@@ -43441,6 +43506,12 @@ function wireAdmin() {
     targetTypeSelect?.addEventListener("change", syncNotificationAudienceUi);
     targetYearSelect?.addEventListener("change", () => {
       state.adminNotificationTargetYear = normalizeAcademicYearOrNull(targetYearSelect.value) ?? 1;
+    });
+    targetUniversitySelect?.addEventListener("change", () => {
+      state.adminNotificationTargetUniversityId = String(targetUniversitySelect.value || "");
+    });
+    targetOrganizationSelect?.addEventListener("change", () => {
+      state.adminNotificationTargetOrganizationId = String(targetOrganizationSelect.value || "");
     });
     targetUserSearchInput?.addEventListener("input", () => {
       const typed = String(targetUserSearchInput.value || "").trim();
@@ -43525,6 +43596,11 @@ function wireAdmin() {
       const data = new FormData(notificationForm);
       const targetType = normalizeNotificationAudienceType(data.get("targetType") || "all");
       const targetYear = normalizeAcademicYearOrNull(data.get("targetYear"));
+      const targetGroupId = targetType === "university"
+        ? String(data.get("targetUniversityId") || "").trim().toLowerCase()
+        : targetType === "organization"
+          ? String(data.get("targetOrganizationId") || "").trim().toLowerCase()
+          : "";
       const targetUserQuery = String(data.get("targetUserQuery") || "").trim();
       let targetUserId = String(data.get("targetUserId") || "").trim();
       if (targetType === "user" && !targetUserId && targetUserQuery) {
@@ -43574,6 +43650,10 @@ function wireAdmin() {
         toast("Choose a valid target year group.");
         return;
       }
+      if (isNotificationGroupAudience(targetType) && !isUuidValue(targetGroupId)) {
+        toast(targetType === "university" ? "Choose the university to send it to." : "Choose the organization to send it to.");
+        return;
+      }
       const selectedTargetUser = targetType === "user"
         ? findUserByNotificationTargetId(targetUserId, notificationUsers)
         : null;
@@ -43616,6 +43696,7 @@ function wireAdmin() {
         const externalId = buildNotificationExternalId({
           targetType,
           targetYear: resolvedTargetYear,
+          targetGroupId,
           baseId: crypto.randomUUID(),
         });
         localNotification = normalizeNotificationRecord({
@@ -43623,6 +43704,7 @@ function wireAdmin() {
           targetType,
           targetUserId: resolvedTargetUserId,
           targetYear: resolvedTargetYear,
+          targetGroupId,
           title,
           body,
           targetRoute: destinationRoute,
@@ -43681,6 +43763,8 @@ function wireAdmin() {
         } else if (targetType === "year") {
           const deliveredLabel = formatAcademicYearAudienceLabel(targetYear);
           toast(`Notification delivered to ${deliveredLabel}.`);
+        } else if (isNotificationGroupAudience(targetType)) {
+          toast(`Notification delivered to ${formatNotificationGroupAudienceLabel(targetType, targetGroupId)}.`);
         } else {
           toast("Notification delivered.");
         }
@@ -48500,19 +48584,43 @@ function normalizeNotificationAudienceType(value) {
   if (raw === "year") {
     return "year";
   }
+  if (raw === "university" || raw === "organization") {
+    return raw;
+  }
   return "all";
+}
+
+// `university:<id>::…` / `organization:<id>::…`: that university's or that
+// organization's students. Unlike a year, the server decides who can read
+// these (migration 20261203100000_notification_university_org_audience), and
+// the push dispatcher reaches approved students only. The app writes the
+// same prefix (notification_audience.dart).
+const NOTIFICATION_GROUP_EXTERNAL_ID_PATTERN = /^(university|organization):([0-9a-f-]{36})::(.+)$/i;
+
+function isNotificationGroupAudience(targetType) {
+  return targetType === "university" || targetType === "organization";
 }
 
 function parseNotificationExternalIdMetadata(externalId) {
   const raw = String(externalId || "").trim();
   if (!raw) {
-    return { raw: "", baseId: "", targetType: "all", targetYear: null };
+    return { raw: "", baseId: "", targetType: "all", targetYear: null, targetGroupId: "" };
+  }
+  const groupMatch = raw.match(NOTIFICATION_GROUP_EXTERNAL_ID_PATTERN);
+  if (groupMatch) {
+    return {
+      raw,
+      baseId: String(groupMatch[3] || "").trim() || raw,
+      targetType: groupMatch[1].toLowerCase(),
+      targetYear: null,
+      targetGroupId: groupMatch[2].toLowerCase(),
+    };
   }
   const escapedSeparator = NOTIFICATION_YEAR_EXTERNAL_ID_SEPARATOR.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const pattern = new RegExp(`^${NOTIFICATION_YEAR_EXTERNAL_ID_PREFIX}([1-5])${escapedSeparator}(.+)$`, "i");
   const match = raw.match(pattern);
   if (!match) {
-    return { raw, baseId: raw, targetType: "all", targetYear: null };
+    return { raw, baseId: raw, targetType: "all", targetYear: null, targetGroupId: "" };
   }
   const targetYear = normalizeAcademicYearOrNull(match[1]);
   const baseId = String(match[2] || "").trim();
@@ -48521,6 +48629,7 @@ function parseNotificationExternalIdMetadata(externalId) {
     baseId: baseId || raw,
     targetType: targetYear === null ? "all" : "year",
     targetYear,
+    targetGroupId: "",
   };
 }
 
@@ -48530,6 +48639,17 @@ function buildNotificationExternalId(options = {}) {
   const baseId = baseInput || (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : makeId("notification"));
+  if (isNotificationGroupAudience(targetType)) {
+    const groupId = String(options?.targetGroupId || "").trim().toLowerCase();
+    if (!isUuidValue(groupId)) {
+      return baseId;
+    }
+    const parsed = parseNotificationExternalIdMetadata(baseId);
+    if (parsed.targetType === targetType && parsed.targetGroupId === groupId) {
+      return baseId;
+    }
+    return `${targetType}:${groupId}::${baseId}`;
+  }
   if (targetType !== "year") {
     return baseId;
   }
@@ -48600,8 +48720,16 @@ function normalizeNotificationRecord(entry, fallbackId = "") {
   );
   let targetType = "all";
   let targetYear = null;
+  let targetGroupId = "";
+  const groupType = isNotificationGroupAudience(explicitTargetType)
+    ? explicitTargetType
+    : (isNotificationGroupAudience(externalIdMetadata.targetType) ? externalIdMetadata.targetType : "");
   if (explicitTargetType === "user" || targetUserId) {
     targetType = "user";
+  } else if (groupType) {
+    targetGroupId = String(entry.targetGroupId || externalIdMetadata.targetGroupId || "").trim().toLowerCase();
+    targetType = isUuidValue(targetGroupId) ? groupType : "all";
+    if (targetType === "all") targetGroupId = "";
   } else if (explicitTargetType === "year" || explicitTargetYear !== null || externalIdMetadata.targetType === "year") {
     targetType = "year";
     targetYear = explicitTargetYear ?? externalIdMetadata.targetYear;
@@ -48636,6 +48764,7 @@ function normalizeNotificationRecord(entry, fallbackId = "") {
     targetType,
     targetUserId: targetType === "user" ? targetUserId : "",
     targetYear: targetType === "year" ? targetYear : null,
+    targetGroupId,
     title: String(entry.title || "Notification").trim() || "Notification",
     body: String(entry.body || entry.message || "").trim(),
     targetRoute,
@@ -49094,6 +49223,11 @@ function isNotificationVisibleToUser(notification, user) {
     const userYear = normalizeAcademicYearOrNull(user?.academicYear);
     return targetYear !== null && user.role === "student" && targetYear === userYear;
   }
+  if (isNotificationGroupAudience(notification.targetType)) {
+    // The read policy only returns these to that university's or
+    // organization's accounts; an admin reads them on the Notifications page.
+    return user.role === "student";
+  }
   if (notification.targetType !== "user") {
     return true;
   }
@@ -49442,8 +49576,8 @@ function mapRelationalNotificationRowToLocal(row, options = {}) {
   const recipientUserId = String(row?.recipient_user_id || "").trim();
   const targetType = recipientUserId
     ? "user"
-    : externalIdMetadata.targetType === "year"
-      ? "year"
+    : externalIdMetadata.targetType === "year" || isNotificationGroupAudience(externalIdMetadata.targetType)
+      ? externalIdMetadata.targetType
       : "all";
   return normalizeNotificationRecord({
     id: externalId,
@@ -49451,6 +49585,7 @@ function mapRelationalNotificationRowToLocal(row, options = {}) {
     targetType,
     targetUserId: recipientUserId,
     targetYear: targetType === "year" ? externalIdMetadata.targetYear : null,
+    targetGroupId: isNotificationGroupAudience(targetType) ? externalIdMetadata.targetGroupId : "",
     title: String(row?.title || "").trim(),
     body: String(row?.message || "").trim(),
     targetRoute: normalizeNotificationDestinationRoute(row?.target_route),
@@ -49464,12 +49599,35 @@ function mapRelationalNotificationRowToLocal(row, options = {}) {
   });
 }
 
+function getNotificationGroupOptions(targetType) {
+  if (targetType === "university") {
+    return (state.universities || [])
+      .filter((entry) => isUuidValue(String(entry?.id || "")))
+      .map((entry) => ({ id: String(entry.id).toLowerCase(), name: String(entry.name || ""), hidden: entry.is_active === false }));
+  }
+  return getAdminCourseOrganizationOptions()
+    .map((entry) => ({ id: String(entry.id).toLowerCase(), name: String(entry.name || ""), hidden: entry.is_active === false }));
+}
+
+function formatNotificationGroupAudienceLabel(targetType, groupId) {
+  const id = String(groupId || "").trim().toLowerCase();
+  const match = getNotificationGroupOptions(targetType).find((entry) => entry.id === id);
+  const noun = targetType === "university" ? "university" : "organization";
+  if (match) {
+    return targetType === "university" ? `Students of ${match.name}` : `Members of ${match.name}`;
+  }
+  return `A ${noun}`;
+}
+
 function getNotificationTargetLabel(notification, users = null) {
   if (!notification) {
     return "All users";
   }
   if (notification.targetType === "year") {
     return formatAcademicYearAudienceLabel(notification.targetYear);
+  }
+  if (isNotificationGroupAudience(notification.targetType)) {
+    return formatNotificationGroupAudienceLabel(notification.targetType, notification.targetGroupId);
   }
   if (notification.targetType !== "user") {
     return "All users";

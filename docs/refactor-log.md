@@ -2,6 +2,22 @@
 
 Moved from `AGENTS.md` §7 on 2026-10-03 so it is no longer loaded into every agent session. Add new entries at the top. Before editing an area, search this file for the function, table, or file you are touching — many entries hold load-bearing "do not" warnings.
 
+### 2026-12-03 — Notification audiences: university and organization
+- `external_id` prefixes `university:<uuid>::<base>` and
+  `organization:<uuid>::<base>` (`NOTIFICATION_GROUP_EXTERNAL_ID_PATTERN`,
+  `buildNotificationExternalId`, `parseNotificationExternalIdMetadata`,
+  `targetGroupId` on the normalized record). The app writes the same prefix
+  (Medbank-App `notification_audience.dart`); change both together.
+- Unlike `yearN::`, these are enforced by the server: migration
+  `20261203100000_notification_university_org_audience` adds
+  `private.notification_audience_allows` to `notifications_select` and to
+  `pending_push_targets` / `claim_pending_push_targets`. The
+  `send-push-notification` copy in this repo is stale and was not changed —
+  the deployed one (Flutter repo) reads its audience from the claim RPC.
+- The composer loads universities (`ensureUniversitiesLoaded`) and
+  organizations (`loadAdminOrganizations`) on the Notifications page and
+  re-renders with `refreshAdminNotificationsView`.
+
 ### 2026-11-20 — Admin ER Shift cases page (`er_cases`)
 - `renderAdminErCasesSection` / `wireAdminErCases` and the `adminErCasesPage`
   object in `main.js`; page id `er-cases`, super-admin only
