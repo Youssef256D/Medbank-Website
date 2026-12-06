@@ -2,6 +2,30 @@
 
 Moved from `AGENTS.md` §7 on 2026-10-03 so it is no longer loaded into every agent session. Add new entries at the top. Before editing an area, search this file for the function, table, or file you are touching — many entries hold load-bearing "do not" warnings.
 
+### 2026-12-06 — Admin parity with the app (`admin-parity.js`)
+- New support script `admin-parity.js` (loaded by `bootstrap.js`, listed in
+  `sw.js`, `package.json` lint and `build/deploy-build.js`) holds the pages
+  ported from the app's admin: Payments (`course_term_reports`,
+  `admin_record_course_term_payment`, `admin_set_course_term_discount`,
+  `admin_delete_course_term_payment`, `admin_review_course_term_payment_proof`,
+  `course_billing_settings`), Payment links (`admin_payment_links_overview`;
+  `apBuildOverview` must stay in step with the app's
+  `PaymentLinksOverview` — `tests/admin-parity.test.js` ports its tests),
+  the course money card (`get_course_sales_mode`, `admin_set_course_sales_mode`,
+  `course_billing_overrides`, `admin_preview_course_term`,
+  `admin_end_course_term`), Hospitals (`hospitals`,
+  `admin_list_unlisted_hospitals`, `admin_link_unlisted_hospital`), the ER
+  Shift access dialog (`user_er_shift_access`) and the coupon PDF.
+- Pages paint themselves into `[data-…-body]` like the device-limit page and
+  use their own `<dialog>` (`apModal`); `[hidden]` is forced with
+  `!important` because `.ap-modal label` sets `display:flex`.
+- `NAMED_SERVER_ERRORS` in `getErrorMessage` mirrors the app's
+  `friendlyErrorText` for names a person can hit; add a line for each new one.
+- Student results send `p_university_id` (`getAdminResultsFilterParams`);
+  `getAdminResultsUniversityOptions` keeps menus to `mcq_bank_available`
+  universities plus the one already picked.
+- Course save sends `watermark_moving` only when its switch is rendered.
+
 ### 2026-12-03 — Notification audiences: university and organization
 - `external_id` prefixes `university:<uuid>::<base>` and
   `organization:<uuid>::<base>` (`NOTIFICATION_GROUP_EXTERNAL_ID_PATTERN`,

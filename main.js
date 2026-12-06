@@ -203,7 +203,7 @@ function syncNativeAppBodyClass() {
 }
 
 syncNativeAppBodyClass();
-const ADMIN_DATA_PAGES = ["dashboard", "users", "results", "universities", "organizations", "device-limit", "er-cases", "mcq-subjects", "questions", "question-reports", "bulk-import", "notifications", "popups", "site-access", "activity", "logs", "admin-access"];
+const ADMIN_DATA_PAGES = ["dashboard", "users", "results", "universities", "organizations", "hospitals", "device-limit", "er-cases", "payments", "payment-links", "mcq-subjects", "questions", "question-reports", "bulk-import", "notifications", "popups", "site-access", "activity", "logs", "admin-access"];
 const ADMIN_COURSES_PLATFORM_PAGE = "video-courses";
 const ADMIN_COURSES_PLATFORM_SECTIONS = new Set(["overview", "builder", "approvals", "enrollments", "coupons", "suggestions", "announcements", "requests", "availability"]);
 const KNOWN_ADMIN_PAGES = new Set([...ADMIN_DATA_PAGES, ADMIN_COURSES_PLATFORM_PAGE]);
@@ -226,6 +226,7 @@ const ADMIN_NAV_GROUPS = [
       { page: "results", resultsTab: "winners", label: "Weekly winners" },
       { page: "universities", label: "Universities" },
       { page: "organizations", label: "Organizations" },
+      { page: "hospitals", label: "Hospitals" },
       { page: "device-limit", label: "Device limit" },
     ],
   },
@@ -255,6 +256,10 @@ const ADMIN_NAV_GROUPS = [
       { section: "announcements", label: "Announcements" },
       { section: "suggestions", label: "Suggestions" },
       { section: "availability", label: "Open / pause" },
+      // End-of-course reports and payment-link sales (the app's Payments and
+      // Payment links tabs, admin-parity.js).
+      { page: "payments", label: "Payments" },
+      { page: "payment-links", label: "Payment links" },
     ],
   },
   {
@@ -16704,9 +16709,22 @@ function flushAdminUserAccountSyncInBackground(options = {}) {
   });
 }
 
+// Rules the database raises by name, in the app's words (friendlyErrorText).
+const NAMED_SERVER_ERRORS = [
+  ["MODULE_HAS_STUDENTS", "Students have access to this module, so it can't be deleted. You can still remove its lessons."],
+  ["COURSE_HAS_TERM_REPORT", "This course has an end-of-course report, so it can't be deleted."],
+  ["CREATOR_NEEDS_ORGANIZATION", "A creator must belong to an organization. Add this account to an organization first."],
+  ["PHONE_TAKEN", "Another account already uses this phone number. Sign in to it, or use a different number."],
+];
+
 function getErrorMessage(error, fallback = "Unexpected error.") {
   if (!error) {
     return fallback;
+  }
+  const namedText = typeof error === "string" ? error : `${error?.message || ""} ${error?.details || ""}`;
+  const named = NAMED_SERVER_ERRORS.find(([name]) => namedText.includes(name));
+  if (named) {
+    return named[1];
   }
   if (typeof error === "string") {
     const normalized = error.trim();
@@ -38830,7 +38848,10 @@ const ADMIN_PAGE_AREAS = {
   results: "people",
   universities: "people",
   organizations: "people",
+  hospitals: "people",
   "device-limit": "people",
+  payments: "video_courses",
+  "payment-links": "video_courses",
   "mcq-subjects": "mcq",
   questions: "mcq",
   "question-reports": "mcq",
@@ -38848,7 +38869,10 @@ const ADMIN_PAGE_PERMISSIONS = {
   results: ["users.create", "users.edit", "users.access", "users.password", "users.delete", "users.organizations"],
   universities: ["users.organizations"],
   organizations: ["users.organizations"],
+  hospitals: ["users.edit", "users.organizations"],
   "device-limit": ["users.edit"],
+  payments: ["video_courses.manage"],
+  "payment-links": ["video_courses.manage"],
   "mcq-subjects": ["mcq.subjects"],
   questions: ["mcq.questions_create", "mcq.questions_edit", "mcq.questions_delete"],
   "question-reports": ["mcq.questions_create", "mcq.questions_edit", "mcq.questions_delete", "mcq.bulk_import"],
@@ -39955,6 +39979,10 @@ function renderAdmin() {
         }
         if (account.role === "student" && usersCan.access) {
           menuItems.push({ label: "Module locks", attrs: 'data-action="edit-user-module-locks"' });
+        }
+        // Any account, admins too: the app's per-user ER Shift rule.
+        if (usersCan.edit) {
+          menuItems.push({ label: "ER Shift", attrs: 'data-action="edit-user-er-shift"' });
         }
         if (account.role === "student" && usersCan.access) {
           menuItems.push({
@@ -41577,6 +41605,18 @@ function renderAdmin() {
     pageContent = renderAdminErCasesSection();
   }
 
+  if (activeAdminPage === "hospitals") {
+    pageContent = renderAdminHospitalsSection();
+  }
+
+  if (activeAdminPage === "payments") {
+    pageContent = renderAdminPaymentsSection();
+  }
+
+  if (activeAdminPage === "payment-links") {
+    pageContent = renderAdminPaymentLinksSection();
+  }
+
   if (activeAdminPage === "logs") {
     const allLogs = getSystemLogs();
     const totalLogsCount = allLogs.length;
@@ -42611,6 +42651,10 @@ function wireAdmin() {
   wireAdminAccess();
   wireAdminDeviceLimit();
   wireAdminErCases();
+  wireAdminPayments();
+  wireAdminPaymentLinks();
+  wireAdminCourseMoney();
+  wireAdminHospitals();
 
   // In the phone/tablet rail, bring the current page into view. scrollLeft,
   // not scrollIntoView, so the page itself never jumps.
@@ -46259,6 +46303,19 @@ function wireAdmin() {
         return;
       }
       openAdminUserModuleLocksDialog(target);
+    });
+  });
+
+  appEl.querySelectorAll("[data-action='edit-user-er-shift']").forEach((button) => {
+    button.addEventListener("click", () => {
+      const userId = button.closest("tr[data-user-id]")?.getAttribute("data-user-id");
+      const target = userId ? getUsers().find((entry) => entry.id === userId) : null;
+      const profileId = target ? String(getUserProfileId(target) || "").trim() : "";
+      if (!isUuidValue(profileId)) {
+        toast("This account is not linked to Supabase yet.");
+        return;
+      }
+      openAdminUserErShiftDialog(profileId, String(target.name || target.email || "").trim());
     });
   });
 
@@ -57280,7 +57337,7 @@ const COURSE_PLATFORM_TABLES = new Set([
 
 const COURSE_PLATFORM_COURSE_SELECT = "id,course_code,course_name,is_active,description,cover_image_url,intro_video_url,instructor_name,instructor_bio,level,estimated_duration,is_published,enrollment_mode,price,updated_at";
 // Admins additionally see the creator review workflow. Students never do.
-const ADMIN_COURSE_PLATFORM_COURSE_SELECT = `${COURSE_PLATFORM_COURSE_SELECT},owner_id,review_status,review_note,submitted_at,reviewed_at,progression_mode,visibility,spoken_watermark_enabled`;
+const ADMIN_COURSE_PLATFORM_COURSE_SELECT = `${COURSE_PLATFORM_COURSE_SELECT},owner_id,review_status,review_note,submitted_at,reviewed_at,progression_mode,visibility,spoken_watermark_enabled,watermark_moving`;
 const COURSE_PLATFORM_LESSON_SELECT = "id,course_id,module_id,is_published,is_free_preview,position,title,description,lesson_type,duration_seconds,video_url,video_provider,youtube_video_id,video_original_url,content_html,created_at,updated_at";
 const LOCAL_DEMO_PLATFORM_IDS = {
   enrolledCourse: "11111111-1111-4111-8111-111111111111",
@@ -61588,6 +61645,10 @@ function coerceAdminCourseMetadataPayload(data) {
     ...(Object.prototype.hasOwnProperty.call(data, "spoken_watermark_field")
       ? { spoken_watermark_enabled: Boolean(data.spoken_watermark_enabled) }
       : {}),
+    // The moving name on the video (20261201090000_course_watermark_settings).
+    ...(Object.prototype.hasOwnProperty.call(data, "watermark_moving_field")
+      ? { watermark_moving: Boolean(data.watermark_moving) }
+      : {}),
     // Only forms with the instructor picker send owner_id; other callers leave
     // the course owner untouched.
     ...(Object.prototype.hasOwnProperty.call(data, "owner_id")
@@ -62601,8 +62662,14 @@ function renderAdminCourseProgressionField(checkedAttr) {
 // Migration 20261024150000. Lessons speak the student's MedBank ID every few
 // minutes in the app (the audio watermark); an admin can turn it off per
 // course. The on-screen watermark is not affected.
-function renderAdminCourseSpokenWatermarkField(checkedAttr) {
+function renderAdminCourseSpokenWatermarkField(checkedAttr, movingCheckedAttr = "checked") {
   return `
+    <label class="course-builder-check course-builder-wide">
+      <input type="hidden" name="watermark_moving_field" value="1" />
+      <input type="checkbox" name="watermark_moving" ${movingCheckedAttr || ""} />
+      Move the student's name around the video
+      <small class="subtle" style="display: block; margin-top: 0.2rem;">On: the name moves around the screen. Off: it stays in one place.</small>
+    </label>
     <label class="course-builder-check course-builder-wide">
       <input type="hidden" name="spoken_watermark_field" value="1" />
       <input type="checkbox" name="spoken_watermark_enabled" ${checkedAttr || ""} />
@@ -63513,12 +63580,18 @@ function filterAdminCoursesForTable(courses) {
     if (statusFilter === "published" && !course.is_published) return false;
     if (statusFilter === "draft" && course.is_published) return false;
     if (!search) return true;
+    // Name, code, lecturer and the lecturer's MedBank ID, every word
+    // anywhere (the app's AdminVideoCourse.matchesSearch).
+    const ownerId = String(course.owner_id || "").trim();
+    const owner = ownerId ? getUsers().find((user) => String(getUserProfileId(user) || "") === ownerId) : null;
     const haystack = [
       getCoursePlatformCourseTitle(course),
       course.course_code,
       course.instructor_name,
-    ].map((value) => String(value || "").toLowerCase()).join(" ");
-    return haystack.includes(search);
+      owner?.name,
+      owner?.publicUserId,
+    ].map((value) => String(value ?? "").toLowerCase()).join(" ");
+    return search.replace(/#/g, " ").split(/\s+/).filter(Boolean).every((word) => haystack.includes(word));
   });
 }
 
@@ -63639,7 +63712,7 @@ function renderAdminCourseTableToolbar() {
       <label class="admin-users-toolbar-search admin-flat-toolbar-search">
         <span class="sr-only">Search courses</span>
         <svg class="admin-users-toolbar-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m21 21-4.3-4.3"></path></svg>
-        <input class="admin-course-search-input" type="search" id="admin-course-table-search" placeholder="Search courses, codes, instructors" value="${escapeHtml(state.adminCourseTableSearch || "")}" />
+        <input class="admin-course-search-input" type="search" id="admin-course-table-search" placeholder="Search name, code, lecturer or MedBank ID" value="${escapeHtml(state.adminCourseTableSearch || "")}" />
       </label>
       <select id="admin-course-table-filter-status" data-action="admin-course-table-filter" aria-label="Status">
         <option value="all" ${statusFilter === "all" ? "selected" : ""}>Any status</option>
@@ -66869,7 +66942,7 @@ function renderAdminCourseCouponsSection(courses, selectedCourseId, rows) {
   const hiddenCouponCount = coupons.length - renderedCoupons.length;
   return `
     <div class="admin-coupon-page">
-      ${generated.length ? `<section class="card admin-coupon-generated" role="status"><div class="flex-between"><div><h3>New codes — save now</h3><p class="subtle">These plaintext values cannot be recovered after leaving this screen.</p></div><div class="stack"><button class="btn ghost admin-btn-sm" type="button" data-action="admin-copy-generated-coupons">Copy all</button><button class="btn ghost admin-btn-sm" type="button" data-action="admin-download-generated-coupons">Download CSV</button></div></div><textarea readonly rows="${Math.min(12, generated.length + 1)}">${escapeHtml(generated.map((row) => row.coupon_code).join("\n"))}</textarea></section>` : ""}
+      ${generated.length ? `<section class="card admin-coupon-generated" role="status"><div class="flex-between"><div><h3>New codes — save now</h3><p class="subtle">These plaintext values cannot be recovered after leaving this screen.</p></div><div class="stack"><button class="btn ghost admin-btn-sm" type="button" data-action="admin-copy-generated-coupons">Copy all</button><button class="btn ghost admin-btn-sm" type="button" data-action="admin-download-generated-coupons-pdf">Download PDF</button><button class="btn ghost admin-btn-sm" type="button" data-action="admin-download-generated-coupons">Download CSV</button></div></div><textarea readonly rows="${Math.min(12, generated.length + 1)}">${escapeHtml(generated.map((row) => row.coupon_code).join("\n"))}</textarea></section>` : ""}
 
       <section class="vc-coupon-stats" aria-label="Code statistics">
         ${[["Codes made", stats.total], ["Redeemed", stats.redeemed], ["Not used yet", stats.unused], ["Redemption rate", `${Number(stats.redemption_rate || 0)}%`]].map(([label, value]) => `<article><b>${escapeHtml(String(value ?? 0))}</b><span>${escapeHtml(label)}</span></article>`).join("")}
@@ -67137,7 +67210,7 @@ function renderFocusedEditorPanel(selectedCourse, rows) {
           <label class="course-builder-check"><input type="checkbox" name="is_published" ${getAdminCourseBuilderCheckboxState(dk, "is_published", selectedCourse.is_published)} /> Published course</label>
           <label class="course-builder-check"><input type="checkbox" name="is_active" ${getAdminCourseBuilderCheckboxState(dk, "is_active", selectedCourse.is_active !== false)} /> Active course</label>
           ${renderAdminCourseProgressionField(getAdminCourseBuilderCheckboxState(dk, "progression_sequential", selectedCourse.progression_mode === "sequential"))}
-          ${renderAdminCourseSpokenWatermarkField(getAdminCourseBuilderCheckboxState(dk, "spoken_watermark_enabled", selectedCourse.spoken_watermark_enabled !== false))}
+          ${renderAdminCourseSpokenWatermarkField(getAdminCourseBuilderCheckboxState(dk, "spoken_watermark_enabled", selectedCourse.spoken_watermark_enabled !== false), getAdminCourseBuilderCheckboxState(dk, "watermark_moving", selectedCourse.watermark_moving !== false))}
         </div>
         <div class="stack" style="margin-top: 0.75rem;">
           <button class="btn admin-btn-sm" type="submit">Save course metadata</button>
@@ -67412,6 +67485,11 @@ function renderAdminCourseDetailsPanel(selectedCourse) {
               <span><b>Unlock lessons in order</b><small>Each lesson (and its required quiz) must be finished before the next opens. Activation codes still decide which modules a student owns.</small></span>
             </label>
             <label class="vc-switch">
+              <input type="hidden" name="watermark_moving_field" value="1" />
+              <input type="checkbox" name="watermark_moving" ${selectedCourse.watermark_moving !== false ? "checked" : ""} />
+              <span><b>Move the student's name around the video</b><small>On: the name moves around the screen. Off: it stays in one place.</small></span>
+            </label>
+            <label class="vc-switch">
               <input type="hidden" name="spoken_watermark_field" value="1" />
               <input type="checkbox" name="spoken_watermark_enabled" ${selectedCourse.spoken_watermark_enabled !== false ? "checked" : ""} />
               <span><b>Speak the student's MedBank ID</b><small>Every few minutes the lesson pauses in the app and says the student's MedBank ID, so a voice recording names whose copy it was. Off: no voice in this course. The name on the video stays.</small></span>
@@ -67442,6 +67520,8 @@ function renderAdminCourseDetailsPanel(selectedCourse) {
       </form>
 
       ${renderAdminCourseAudienceForm(selectedCourse)}
+
+      ${renderAdminCourseMoneyCard(selectedCourse)}
 
       <section class="vc-danger" aria-label="Delete course">
         <div>
@@ -68081,6 +68161,14 @@ function wireAdminCoursesPlatformBuilder() {
       navigator.clipboard.writeText((state.adminCourseCouponGenerated || []).map((row) => row.coupon_code).join("\n")).then(() => toast("Coupon codes copied.")).catch(() => toast("Could not copy coupon codes."));
     } else if (action === "admin-download-generated-coupons") {
       exportAdminCourseCoupons(state.adminCourseCouponGenerated, { generated: true });
+    } else if (action === "admin-download-generated-coupons-pdf") {
+      const rows = state.adminCourseCouponGenerated || [];
+      const courseId = String(rows[0]?.course_id || state.adminCourseCouponCourseId || "");
+      const course = (state.adminCoursesPlatformCourses || []).find((entry) => String(entry.id) === courseId);
+      const moduleTitles = Object.fromEntries((state.adminCoursesPlatformModules || [])
+        .filter((module) => String(module.course_id || "") === courseId)
+        .map((module) => [String(module.id), String(module.title || module.module_title || "").trim()]));
+      printCouponCodesPdf(rows, { courseName: course ? getCoursePlatformCourseTitle(course) : "Course", moduleTitles });
     } else if (action === "admin-export-coupons") {
       exportAdminCourseCoupons();
     } else if (action === "admin-disable-coupon") {
@@ -69921,6 +70009,7 @@ function getAdminResultsState() {
       lbYear: "",
       winUniversity: "",
       winYear: "",
+      university: "",
       subjectId: "",
       topicSort: "weakest",
       missedCourse: "",
@@ -70053,7 +70142,7 @@ function ensureAdminResultsCourseNames() {
 }
 
 function getAdminResultsFilterKey(results) {
-  return `${results.range}|${results.year}|${results.semester}`;
+  return `${results.range}|${results.year}|${results.semester}|${results.university || ""}`;
 }
 
 function getAdminResultsFromIso(results) {
@@ -70068,7 +70157,18 @@ function getAdminResultsFilterParams(results) {
     p_from: getAdminResultsFromIso(results),
     p_year: Number.isInteger(year) && year > 0 ? year : null,
     p_semester: Number.isInteger(semester) && semester > 0 ? semester : null,
+    p_university_id: isUuidValue(results.university) ? results.university : null,
   };
+}
+
+// The MCQ Bank's universities, plus the one already picked if it has since
+// been switched off, so the menu never silently drops a filter (as the app).
+function getAdminResultsUniversityOptions(selectedId) {
+  const universities = getCachedUniversities();
+  const options = universities
+    .filter((entry) => entry.mcq_bank_available === true || (selectedId && entry.id === selectedId))
+    .map((entry) => ({ id: entry.id, label: entry.name }));
+  return [{ id: "", label: "All universities" }, ...options];
 }
 
 function getAdminResultsAccuracy(correct, answered) {
@@ -70168,6 +70268,7 @@ function renderAdminResultsFilters(results, { studentView = false } = {}) {
   const semesterOptions = [{ id: "", label: "Both semesters" }, { id: "1", label: "Semester 1" }, { id: "2", label: "Semester 2" }];
   return `<div class="admin-results-filters">
     ${renderAdminResultsSelect("range", "Finished", ADMIN_RESULTS_RANGES, results.range)}
+    ${studentView ? "" : renderAdminResultsSelect("university", "University", getAdminResultsUniversityOptions(results.university), results.university || "")}
     ${studentView ? "" : renderAdminResultsSelect("year", "Year", yearOptions, results.year)}
     ${studentView ? "" : renderAdminResultsSelect("semester", "Semester", semesterOptions, results.semester)}
   </div>`;
@@ -70625,10 +70726,7 @@ function renderAdminResultsLeaderboard(results) {
     p_period: period,
     p_limit: 200,
   }));
-  const universityOptions = [
-    { id: "", label: "All universities" },
-    ...getCachedUniversities().map((entry) => ({ id: entry.id, label: entry.name })),
-  ];
+  const universityOptions = getAdminResultsUniversityOptions(results.lbUniversity);
   const yearOptions = [{ id: "", label: "All years" }, ...[1, 2, 3, 4, 5, 6].map((value) => ({ id: String(value), label: `Year ${String(value)}` }))];
   const filters = `<div class="admin-results-filters">
     ${renderAdminResultsSelect("lbPeriod", "Points", ADMIN_RESULTS_LEADERBOARD_PERIODS, period)}
@@ -70824,10 +70922,7 @@ function renderAdminResultsWinners(results) {
     p_limit_weeks: 26,
     p_include_current: false,
   }));
-  const universityOptions = [
-    { id: "", label: "All universities" },
-    ...getCachedUniversities().map((entry) => ({ id: entry.id, label: entry.name })),
-  ];
+  const universityOptions = getAdminResultsUniversityOptions(results.winUniversity);
   const yearOptions = [{ id: "", label: "All years" }, ...[1, 2, 3, 4, 5, 6].map((value) => ({ id: String(value), label: `Year ${String(value)}` }))];
   const head = `${renderAdminWinnerNotificationsPanel()}
     <div class="admin-results-filters">
@@ -71377,7 +71472,7 @@ function wireAdminResults() {
   }));
   section.querySelectorAll("[data-admin-results-filter]").forEach((select) => select.addEventListener("change", () => {
     const field = select.getAttribute("data-admin-results-filter");
-    if (["range", "year", "semester", "sort", "topicSort", "missedCourse", "missedTopic", "missedMin", "lbPeriod", "lbUniversity", "lbYear", "winUniversity", "winYear"].includes(field)) {
+    if (["range", "university", "year", "semester", "sort", "topicSort", "missedCourse", "missedTopic", "missedMin", "lbPeriod", "lbUniversity", "lbYear", "winUniversity", "winYear"].includes(field)) {
       results[field] = select.value;
       if (field === "missedCourse") {
         results.missedTopic = "";

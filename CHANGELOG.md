@@ -9,6 +9,28 @@ hosted Supabase is the source of truth.
 
 ## [Unreleased]
 
+### 2026-12-06 — Admin catches up with the app's admin
+- Video courses → **Payments**: end-of-course reports with what each lecturer
+  owes, discounts, part payments, mark as paid, payment screenshots to confirm
+  or reject, a printable report and bill, and the billing settings.
+- Video courses → **Payment links**: every lecturer's link payments, what
+  needs attention (expiring orders, the same screenshot or reference twice,
+  lecturers with no payout, link courses with no price, repeat rejections,
+  lapsed orders, slow reviewers), by lecturer, course or order.
+- A video course's page gains **Selling and end of course** (coupons, payment
+  link or both; this course's price; end the course and bill it) and a
+  "Move the student's name around the video" switch.
+- People → **Hospitals**: residents' hospitals, and names residents typed that
+  can be turned into a hospital.
+- Users: an **ER Shift** access choice per student (Normal, Always on, Always off).
+- Coupons: **Download PDF** of generated codes, one phone-sized page each.
+- Courses search matches every word over title, code, lecturer and MedBank ID.
+- Student results gain a **University** filter; university menus there and on
+  the leaderboard list only MCQ Bank universities.
+- Server errors raised by name (a chapter with students, a course with a
+  report, a creator with no organization, a phone already used) read as
+  plain sentences.
+
 ### 2026-12-03 — Notifications to one university or one organization
 - Admin → Notifications → Audience gains "A university" and "An
   organization", each with its own picker. The same choice is in the app's

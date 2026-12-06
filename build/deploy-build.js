@@ -28,6 +28,7 @@ const MINIFIED_SCRIPTS = [
   "video-courses-utils.js",
   "app-popups-utils.js",
   "universities-utils.js",
+  "admin-parity.js",
 ];
 const MINIFIED_STYLES = ["styles.css"];
 
