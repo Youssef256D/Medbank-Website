@@ -114,6 +114,70 @@ async function anyTargetIsAdmin(client: ReturnType<typeof createClient>, ids: st
   return Array.isArray(data) && data.length > 0;
 }
 
+// platform_course_coupons.disabled_by is ON DELETE SET NULL, but a disabled
+// coupon must name who disabled it (platform_course_coupons_disabled_ck), so
+// an account that disabled coupons cannot be deleted (Auth answers "Database
+// error deleting user"). Before deleting:
+// - coupons it disabled are recorded as disabled by the acting admin;
+// - its coupons nobody has used are deleted (shares/modules cascade);
+// - its coupons students already used stay, now owned by the acting admin,
+//   because redemptions, enrollments and module entitlements point at them
+//   and deleting them would take the students' access away.
+// Returns an error message, or null when done.
+const COUPON_CHUNK = 200;
+
+async function releaseCoupons(
+  client: ReturnType<typeof createClient>,
+  targetId: string,
+  actorId: string,
+): Promise<string | null> {
+  const { error: disabledError } = await client
+    .from("platform_course_coupons")
+    .update({ disabled_by: actorId })
+    .eq("disabled_by", targetId);
+  if (disabledError) return `Could not update the account's disabled coupons: ${disabledError.message}`;
+
+  const { data: owned, error: ownedError } = await client
+    .from("platform_course_coupons")
+    .select("id,redeemed_by")
+    .eq("created_by", targetId);
+  if (ownedError) return `Could not read the account's coupons: ${ownedError.message}`;
+  const rows = (owned ?? []) as { id: string; redeemed_by: string | null }[];
+  if (!rows.length) return null;
+
+  const used = new Set(rows.filter((row) => row.redeemed_by).map((row) => row.id));
+  const ids = rows.map((row) => row.id);
+  for (let start = 0; start < ids.length; start += COUPON_CHUNK) {
+    const chunk = ids.slice(start, start + COUPON_CHUNK);
+    for (const table of ["platform_course_coupon_redemptions", "platform_course_enrollments", "platform_course_module_entitlements"]) {
+      const column = table === "platform_course_coupon_redemptions" ? "coupon_id" : "source_coupon_id";
+      const { data, error } = await client.from(table).select(column).in(column, chunk);
+      if (error) return `Could not check whether the account's coupons were used: ${error.message}`;
+      for (const row of (data ?? []) as Record<string, string | null>[]) {
+        if (row[column]) used.add(row[column] as string);
+      }
+    }
+  }
+
+  const usedIds = ids.filter((id) => used.has(id));
+  const unusedIds = ids.filter((id) => !used.has(id));
+  for (let start = 0; start < usedIds.length; start += COUPON_CHUNK) {
+    const { error } = await client
+      .from("platform_course_coupons")
+      .update({ created_by: actorId })
+      .in("id", usedIds.slice(start, start + COUPON_CHUNK));
+    if (error) return `Could not move the account's used coupons: ${error.message}`;
+  }
+  for (let start = 0; start < unusedIds.length; start += COUPON_CHUNK) {
+    const { error } = await client
+      .from("platform_course_coupons")
+      .delete()
+      .in("id", unusedIds.slice(start, start + COUPON_CHUNK));
+    if (error) return `Could not delete the account's coupons: ${error.message}`;
+  }
+  return null;
+}
+
 Deno.serve(async (req) => {
   const requestOrigin = String(req.headers.get("origin") || "").trim();
 
@@ -202,6 +266,11 @@ Deno.serve(async (req) => {
     if (touchesAdmin) {
       return jsonResponse(403, { ok: false, error: "Only a super admin can delete an admin account." }, requestOrigin);
     }
+  }
+
+  const couponsError = await releaseCoupons(adminClient, targetAuthId, actorId);
+  if (couponsError) {
+    return jsonResponse(500, { ok: false, error: couponsError }, requestOrigin);
   }
 
   const { error: deleteError } = await adminClient.auth.admin.deleteUser(targetAuthId);
