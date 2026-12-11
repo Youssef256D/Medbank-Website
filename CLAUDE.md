@@ -84,6 +84,11 @@ browser uses only the anon key; privileged work happens in Edge Functions.
 
 ## Status notes
 
+- **No admin here since 2026-12-11** (owner decision). Admin work happens at
+  medbank-admin.pages.dev, the Medbank-App admin web build; add admin
+  features there, never back here. `/admin` only points to it. Keep
+  `supabase/functions` — medbank-admin calls them.
+
 Migrations and Edge Functions verified against the hosted DB on 2026-09-20; the
 rest of this section dates from 2026-06-30.
 

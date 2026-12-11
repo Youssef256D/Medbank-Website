@@ -143,7 +143,6 @@ const slice = (from, to) => {
 };
 const topLevelFunction = (name) => slice(`\nfunction ${name}(`, '\n}\n') + '\n}\n';
 const coreSource = slice('// University + college (MCQ Bank eligibility).', 'function getAuthProviderFromAuthUser(');
-const adminSource = slice('// University administration.', '// Mobile pop-up administration.');
 const escapeHtml = (value) => String(value || '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
 function harness(overrides = {}) {
@@ -189,7 +188,7 @@ function harness(overrides = {}) {
     window: { confirm: overrides.confirm || (() => true) },
     ...overrides.globals,
   });
-  vm.runInContext(coreSource + adminSource
+  vm.runInContext(coreSource
     + topLevelFunction('isUserAccessApproved') + topLevelFunction('isUserMcqAccessEnabled')
     + topLevelFunction('getMcqAccessBlockedMessage') + topLevelFunction('buildStudentEnrollmentAuthMetadata'), context);
   context.getUsersNow = () => users;
@@ -275,57 +274,6 @@ function fakeClient(log, responses = {}) {
     },
   };
 }
-
-test('admin list renders escaped rows, student counts and both switches', () => {
-  const h = harness({ users: [{ role: 'student', universityId: O6U.id }, { role: 'student', universityId: O6U.id }, { role: 'admin', universityId: O6U.id }] });
-  h.state.universities = utils.sortUniversities([O6U, { ...OTHER, name: '<script>x</script>' }]);
-  const html = h.renderAdminUniversitiesSection();
-  assert.match(html, /&lt;script&gt;x&lt;\/script&gt;/);
-  assert.doesNotMatch(html, /<script>x/);
-  assert.match(html, /dir="rtl" lang="ar">جامعة 6 أكتوبر/);
-  assert.match(html, /<td>2<\/td>/);
-  assert.match(html, /Turn off MCQ Bank/);
-  assert.match(html, /Offer MCQ Bank/);
-  assert.match(html, /<td>0<\/td>/);
-});
-
-test('delete of a university with students shows the friendly FK message and re-reads', async () => {
-  const log = [];
-  const h = harness({ client: fakeClient(log, { delete: { data: null, error: { code: '23503', message: 'update or delete on table "universities" violates foreign key constraint' } } }) });
-  const ok = await h.runAdminUniversityMutation(async (client) => {
-    await h.runRelationalQueryWithTimeout(client.from('universities').delete().eq('id', O6U.id).select('id'));
-  });
-  assert.equal(ok, false);
-  assert.match(h.toasts.at(-1), /still has students.*Hide it from sign-up instead/);
-  assert.doesNotMatch(h.toasts.join(' '), /foreign key/);
-  // The list is always re-read from the server after a write attempt.
-  assert.equal(log.at(-1).ops.some(([op]) => op === 'select'), true);
-  assert.equal(log.at(-1).ops.some(([op]) => ['update', 'insert', 'delete'].includes(op)), false);
-  assert.equal(h.state.adminUniversitySaving, false);
-  assert.equal(h.hydrated, undefined);
-});
-
-test('an MCQ availability change re-reads the list and every profile', async () => {
-  const log = [];
-  const h = harness({ client: fakeClient(log) });
-  const ok = await h.runAdminUniversityMutation(async (client) => {
-    await h.runRelationalQueryWithTimeout(client.from('universities').update({ mcq_bank_available: false }).eq('id', O6U.id).select('id'));
-  }, { refreshProfiles: true });
-  assert.equal(ok, true);
-  assert.equal(h.hydrated, 1);
-  assert.deepEqual(h.state.universities.map((entry) => entry.name), ['October 6 University', 'Cairo University']);
-});
-
-test('the MCQ confirmation explains who is affected', () => {
-  const prompts = [];
-  const h = harness({ confirm: (message) => { prompts.push(message); return false; } });
-  assert.equal(h.confirmUniversityMcqChange(O6U, false), false);
-  assert.equal(h.confirmUniversityMcqChange(OTHER, true), false);
-  assert.match(prompts[0], /Every student at October 6 University loses MCQ Bank access.*keep Video Courses/s);
-  assert.match(prompts[1], /Students in MCQ-enabled colleges at Cairo University get MCQ Bank access/);
-  assert.equal(h.confirmCollegeMcqChange({ name: 'Dentistry', college_key: 'dentistry' }, O6U, true), false);
-  assert.match(prompts[2], /Dentistry – October 6 University/);
-});
 
 test('a student save keeps the server row, including the trigger-decided MCQ flag', async () => {
   const log = [];
@@ -430,128 +378,8 @@ function websiteProgramScopeHarness(handler) {
     + asyncTopLevelFunction('fetchAdminCourseQuestionRows')
     + asyncTopLevelFunction('fetchAdminQuestionCountSnapshotFallback')
     + asyncTopLevelFunction('syncCoursesTopicsToRelational')
-    + asyncTopLevelFunction('syncQuestionsToRelationalUnsafe')
-    + asyncTopLevelFunction('getCloudAdminQuestionExportRecords')
-    + asyncTopLevelFunction('fetchCourseTopicId')
-    + topLevelFunction('getAdminCourseLockKey')
-    + topLevelFunction('ensureAdminCourseLocksLoaded')
-    + asyncTopLevelFunction('toggleAdminCourseUniversalLock')
-    + topLevelFunction('ensureAdminResultsCourseNames'),
+    + asyncTopLevelFunction('syncQuestionsToRelationalUnsafe'),
     context,
   );
   return { context, client, calls, toasts, state, adminResults };
 }
-
-test('transient program lookup failure is never cached, aborts writes, and skips unfiltered reads until retry succeeds', async () => {
-  const O6U_MED_ID = 'aaaaaaaa-1111-4111-8111-111111111111';
-  const COURSE_ID = 'bbbbbbbb-2222-4222-8222-222222222222';
-  let programResponse = { data: null, error: { code: 'TIMEOUT', message: 'Website MCQ program lookup timed out.' } };
-  const h = websiteProgramScopeHarness((call) => {
-    if (call.table === 'university_colleges') {
-      return programResponse;
-    }
-    if (call.table === 'courses') {
-      return { data: [{ id: COURSE_ID, course_name: 'Cardiology' }], error: null };
-    }
-    if (call.table === 'course_topics') {
-      return { data: [{ id: 'cccccccc-3333-4333-8333-333333333333' }], error: null };
-    }
-    return { data: [], error: null };
-  });
-
-  // 1. Transient failure: write paths abort with the exact error and read paths never query courses/course_locks unfiltered.
-  const expectedMessage = 'Could not confirm the MCQ college; nothing was saved. Try again.';
-  await assert.rejects(
-    h.context.syncCoursesTopicsToRelational({}, {}),
-    { message: expectedMessage },
-  );
-  await assert.rejects(
-    h.context.syncQuestionsToRelationalUnsafe([]),
-    { message: expectedMessage },
-  );
-  await assert.rejects(
-    h.context.fetchCourseTopicId(h.client, 'Cardiology', 'Arrhythmias'),
-    { message: expectedMessage },
-  );
-  await h.context.toggleAdminCourseUniversalLock('Cardiology', 1, 1);
-  assert.equal(h.toasts.at(-1), expectedMessage);
-
-  assert.equal(await h.context.hydrateRelationalCoursesAndTopics(), false);
-  const courseRowsResult = await h.context.fetchAdminCourseQuestionRows(h.client, 'Cardiology', {});
-  assert.equal(courseRowsResult.data, null);
-  assert.equal(courseRowsResult.error.message, expectedMessage);
-  await assert.rejects(
-    h.context.fetchAdminQuestionCountSnapshotFallback(h.client),
-    { message: expectedMessage },
-  );
-  // The array comes from the vm sandbox (another realm), so compare its JSON.
-  assert.equal(
-    JSON.stringify(await h.context.getCloudAdminQuestionExportRecords('Cardiology', '', 'all', h.client)),
-    '[]',
-  );
-
-  h.state.adminCourseLocks.loadedAt = 0;
-  await h.context.ensureAdminCourseLocksLoaded(true);
-  assert.match(h.state.adminCourseLocks.error, /Could not confirm the MCQ college/);
-
-  h.adminResults.courseNames = null;
-  h.adminResults.courseNamesLoading = false;
-  h.context.ensureAdminResultsCourseNames();
-  for (let i = 0; i < 25 && h.adminResults.courseNamesLoading; i += 1) {
-    await Promise.resolve();
-  }
-  assert.equal(h.adminResults.courseNamesLoading, false);
-  assert.equal(h.adminResults.courseNames instanceof h.context.Map, true);
-  assert.equal(h.adminResults.courseNames.size, 0);
-
-  // Every query during the transient outage must have only targeted university_colleges, never courses/topics/locks.
-  assert.equal(h.calls.every((call) => call.table === 'university_colleges'), true);
-
-  // 2. Rows without an O6U Medicine match also do not poison the cache, so the next call retries.
-  programResponse = { data: [{ id: OTHER.id, college_key: 'medicine', universities: { name: 'Cairo University' } }], error: null };
-  assert.equal(await h.context.getWebsiteMcqProgramId(), null);
-
-  // 3. Recovery: next call resolves O6U Medicine and subsequent queries filter by program_id.
-  programResponse = {
-    data: [{ id: O6U_MED_ID.toUpperCase(), college_key: 'medicine', universities: { name: 'October 6 University' } }],
-    error: null,
-  };
-  assert.equal(await h.context.getWebsiteMcqProgramId(), O6U_MED_ID);
-  h.calls.length = 0;
-  await h.context.fetchCourseTopicId(h.client, 'Cardiology', 'Arrhythmias');
-  assert.equal(
-    h.calls.some((call) => call.table === 'course_topics' && call.ops.some(([op, col, val]) => op === 'eq' && col === 'courses.program_id' && val === O6U_MED_ID)),
-    true,
-  );
-
-  // Cache hit does not re-query university_colleges until reset.
-  assert.equal(h.calls.some((call) => call.table === 'university_colleges'), false);
-  h.context.resetWebsiteMcqProgramIdCache();
-  assert.equal(await h.context.getWebsiteMcqProgramId(), O6U_MED_ID);
-  assert.equal(h.calls.some((call) => call.table === 'university_colleges'), true);
-});
-
-test('missing university_colleges table flag lets legacy backends proceed unfiltered without re-querying', async () => {
-  const h = websiteProgramScopeHarness((call) => {
-    if (call.table === 'university_colleges') {
-      return { data: null, error: { code: '42P01', message: 'relation "public.university_colleges" does not exist' } };
-    }
-    if (call.table === 'course_topics') {
-      return { data: [{ id: 'dddddddd-4444-4444-8444-444444444444' }], error: null };
-    }
-    return { data: [], error: null };
-  });
-
-  const scope = await h.context.resolveWebsiteMcqProgramScope({ throwIfUnconfirmed: true });
-  assert.deepEqual({ ...scope }, { programId: null, unconfirmed: false });
-  assert.equal(h.calls.filter((call) => call.table === 'university_colleges').length, 1);
-
-  const topicId = await h.context.fetchCourseTopicId(h.client, 'Cardiology', 'Arrhythmias');
-  assert.equal(topicId, 'dddddddd-4444-4444-8444-444444444444');
-  // Subsequent call short-circuits cleanly without hitting university_colleges again, and runs unfiltered.
-  assert.equal(h.calls.filter((call) => call.table === 'university_colleges').length, 1);
-  assert.equal(
-    h.calls.some((call) => call.table === 'course_topics' && !call.ops.some(([, col]) => col === 'courses.program_id')),
-    true,
-  );
-});

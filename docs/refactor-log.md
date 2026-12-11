@@ -2,6 +2,33 @@
 
 Moved from `AGENTS.md` §7 on 2026-10-03 so it is no longer loaded into every agent session. Add new entries at the top. Before editing an area, search this file for the function, table, or file you are touching — many entries hold load-bearing "do not" warnings.
 
+### 2026-12-11 — Website admin removed; medbank-admin is the only admin
+Owner decision: one admin, the app's admin web build at
+`https://medbank-admin.pages.dev/` (Medbank-App, `ADMIN_WEB_ONLY=true`). An
+audit of all 20 website admin pages and every Supabase call found everything
+already there except moving one course to another device, added to the app
+first (Medbank-App PR #67).
+- `render()`'s `admin` case now draws `renderAdminMoved()`; `wireAdminMoved()`
+  sends an admin to `MEDBANK_ADMIN_URL`. The `admin` route stays known so old
+  links land somewhere. Post-sign-in still routes admins to `admin`, which
+  forwards them. `#admin-link` removed from `index.html`.
+- `renderAdmin`/`wireAdmin` and every top-level declaration no longer
+  reachable from what remains were deleted mechanically (reachability over
+  identifier references from every non-declaration statement and every name
+  the other served files mention): 752 declarations, about 26,000 lines.
+  Admin-role branches inside shared code (sync, sign-in) were left alone —
+  they are harmless and an admin never stays on the site.
+- `admin-parity.js` deleted (bootstrap, `sw.js` precache, deploy build, lint
+  script updated). CSS rules whose selectors need an `admin` class or id no
+  served file uses were removed (1,459 selectors, about 6,700 lines).
+- Tests that covered only admin pages were deleted; mixed files keep their
+  student tests.
+- **Do not delete `supabase/functions`**: medbank-admin calls
+  `admin-create-user`, `admin-delete-user`, `admin-set-user-access`,
+  `admin-set-user-password`, `admin-update-user-email`,
+  `cloudflare-stream-token`, `cloudflare-stream-tus-upload` and
+  `send-push-notification` from here. Migrations also stay here.
+
 ### 2026-12-06 — Admin parity with the app (`admin-parity.js`)
 - New support script `admin-parity.js` (loaded by `bootstrap.js`, listed in
   `sw.js`, `package.json` lint and `build/deploy-build.js`) holds the pages

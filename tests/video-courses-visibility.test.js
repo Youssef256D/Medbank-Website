@@ -82,7 +82,6 @@ test("student routes, actions, data loading, and realtime use the visibility gua
   assert.match(mainSource, /async function loadCoursesComingSoonFlag[\s\S]*?isVideoCoursesHidden\(\)/);
   assert.match(mainSource, /function ensureVideoCourseRealtimeSubscription[\s\S]*?isVideoCoursesHidden\(currentUser\)/);
   assert.match(mainSource, /const ADMIN_COURSES_PLATFORM_PAGE = "video-courses"/);
-  assert.match(mainSource, /id: "video-courses",\s*label: "Video Courses"/);
 });
 
 test("every inline script body still has a matching CSP hash", () => {

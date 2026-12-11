@@ -36,7 +36,6 @@
     "video-courses-utils.js",
     "app-popups-utils.js",
     "universities-utils.js",
-    "admin-parity.js",
   ];
   const APP_MAIN_SCRIPT_PATH = "main.js";
   const SCRIPT_LOAD_TIMEOUT_MS = 45000;
