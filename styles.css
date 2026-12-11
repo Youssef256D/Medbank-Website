@@ -19744,3 +19744,11 @@ body.theme-dark .question-report-question summary { color: var(--ink); }
 .ap-discount-sum { margin: 0; }
 .ap-modal [hidden], .ap-course-money [hidden] { display: none !important; }
 .ap-search { width: 100%; max-width: 420px; font: inherit; padding: 0.55rem 0.75rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); margin: 0.25rem 0 0.5rem; background: var(--surface-strong); color: var(--ink); }
+
+/* The admin moved to medbank-admin: open it, or sign out here (2026-12-12). */
+.admin-moved-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}

@@ -31615,24 +31615,32 @@ function getCurrentAdminAccess() {
 }
 
 // The website no longer has an admin (owner decision 2026-12-11): every
-// admin page lives at medbank-admin, the MedBank app's admin web build. An
-// admin who lands here is sent on; anyone else just sees where it went.
+// admin page lives at medbank-admin, the MedBank app's admin web build.
+// A signed-in admin is not sent there by itself (owner request 2026-12-12):
+// that left no way to sign out here and use another account. The page offers
+// both: open medbank-admin, or sign out.
 const MEDBANK_ADMIN_URL = "https://medbank-admin.pages.dev/";
 
 function renderAdminMoved() {
+  const user = getCurrentUser();
+  const signedIn = Boolean(user);
+  const who = signedIn ? String(user.email || user.name || "").trim() : "";
   return `
     <section class="panel admin-moved">
       <h2>The admin has moved</h2>
       <p class="subtle">MedBank's admin is now at medbank-admin. Sign in there with the same account.</p>
-      <a class="btn" href="${MEDBANK_ADMIN_URL}" rel="noopener">Open medbank-admin</a>
+      ${who ? `<p class="subtle">Signed in as ${escapeHtml(who)}</p>` : ""}
+      <div class="admin-moved-actions">
+        <a class="btn" href="${MEDBANK_ADMIN_URL}" rel="noopener">Open medbank-admin</a>
+        ${signedIn ? '<button class="btn ghost" type="button" data-action="logout">Sign out and use another account</button>' : ""}
+      </div>
     </section>
   `;
 }
 
 function wireAdminMoved() {
-  if (getCurrentUser()?.role === "admin") {
-    window.location.replace(MEDBANK_ADMIN_URL);
-  }
+  // Nothing to wire: the link opens medbank-admin and the sign-out button is
+  // handled by the page-wide data-action="logout" listener.
 }
 
 // The topics table works from the database, not the local question copy:
