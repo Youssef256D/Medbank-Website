@@ -9,6 +9,15 @@ hosted Supabase is the source of truth.
 
 ## [Unreleased]
 
+### 2026-12-11 — The website no longer has an admin
+- Every admin page now lives at **medbank-admin.pages.dev** (the MedBank app's
+  admin web build). The website is for students and the MCQ Bank only.
+- `/admin` shows "The admin has moved" with a link; an admin who signs in
+  here is sent to medbank-admin. The "Admin Dashboard" button is gone.
+- Removed the admin pages, `admin-parity.js`, the admin-only styles and their
+  tests. `supabase/` (Edge Functions, migrations) is unchanged: medbank-admin
+  still uses those functions.
+
 ### 2026-12-06 — Admin catches up with the app's admin
 - Video courses → **Payments**: end-of-course reports with what each lecturer
   owes, discounts, part payments, mark as paid, payment screenshots to confirm

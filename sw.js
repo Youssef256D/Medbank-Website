@@ -15,7 +15,6 @@ const PRECACHE_URLS = [
   `./video-courses-utils.js${versionSuffix}`,
   `./app-popups-utils.js${versionSuffix}`,
   `./universities-utils.js${versionSuffix}`,
-  `./admin-parity.js${versionSuffix}`,
   `./main.js${versionSuffix}`,
   `./supabase.config.js${versionSuffix}`,
   "./manifest.webmanifest",

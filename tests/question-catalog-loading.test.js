@@ -48,10 +48,7 @@ const makeContext = (extra = {}) => {
     'fetchAdminCourseQuestionRows',
     'mergeCourseScopedQuestions',
     'assignQuestionSortOrdersForSync',
-    'applyReorderedQuestionPositions',
-    'shouldLoadAdminCourseQuestions',
     'renderQuestionLoadNotice',
-    'renderAdminCourseQuestionLoadNotice',
     'renderStudentQuestionReadNotice',
   ].forEach((name) => vm.runInContext(topLevelFunction(name), context));
   return context;
@@ -175,56 +172,6 @@ test('saving keeps each question at its position; only a new one is placed, afte
   assert.strictEqual(offline.get('new1'), 42);
 });
 
-test('reordering swaps positions among the moved questions only', () => {
-  const context = makeContext();
-  const questions = [
-    { id: 'a1', sortOrder: 5 },
-    { id: 'p1', sortOrder: 40 },
-    { id: 'p2', sortOrder: 40 },
-    { id: 'p3', sortOrder: 52 },
-  ];
-  // The admin dragged p3 to the top of Pharmacology. The tie at 40 (left by
-  // an import) becomes 40, 41 so the new order holds.
-  const reordered = [questions[3], questions[1], questions[2]];
-  const next = context.applyReorderedQuestionPositions(questions, reordered);
-  assert.deepStrictEqual(plain(next.map((q) => `${q.id}:${q.sortOrder}`)), ['a1:5', 'p1:41', 'p2:52', 'p3:40']);
-  assert.strictEqual(next[0], questions[0], 'a question outside the move is not rewritten');
-});
-
-test('reordering questions with no positions yet falls back to numbering the list', () => {
-  const context = makeContext();
-  const questions = [{ id: 'a' }, { id: 'b', sortOrder: 3 }];
-  const next = context.applyReorderedQuestionPositions(questions, [questions[1], questions[0]]);
-  assert.deepStrictEqual(plain(next.map((q) => q.sortOrder)), [1, 2]);
-});
-
-test('a course loads when first shown and again after three minutes, never while failed', () => {
-  const context = makeContext();
-  const now = 1_000_000;
-  assert.strictEqual(context.shouldLoadAdminCourseQuestions(null, now), true);
-  assert.strictEqual(context.shouldLoadAdminCourseQuestions({ status: 'loading', loadedAt: 0 }, now), false);
-  assert.strictEqual(context.shouldLoadAdminCourseQuestions({ status: 'loaded', loadedAt: now - 1000 }, now), false);
-  assert.strictEqual(context.shouldLoadAdminCourseQuestions({ status: 'loaded', loadedAt: now - 180001 }, now), true);
-  assert.strictEqual(context.shouldLoadAdminCourseQuestions({ status: 'loaded', loadedAt: 0 }, now), true, 'marked stale');
-  assert.strictEqual(context.shouldLoadAdminCourseQuestions({ status: 'failed', loadedAt: 0 }, now), false, 'waits for Retry');
-  assert.strictEqual(context.shouldLoadAdminCourseQuestions({ status: 'waiting', loadedAt: 0 }, now), false);
-});
-
-test('the Questions page says when a course failed to load, with Retry', () => {
-  const context = makeContext();
-  assert.strictEqual(context.renderAdminCourseQuestionLoadNotice('NRS', { status: 'loaded', loadedAt: 1 }), '');
-  assert.strictEqual(context.renderAdminCourseQuestionLoadNotice('NRS', null), '');
-  const neverLoaded = context.renderAdminCourseQuestionLoadNotice('NRS', { status: 'failed', loadedAt: 0, error: 'timed out' });
-  assert.match(neverLoaded, /Couldn't load the NRS questions, so none are shown/);
-  assert.match(neverLoaded, /timed out/);
-  assert.match(neverLoaded, /data-action="admin-retry-course-questions" data-course="NRS"/);
-  const stale = context.renderAdminCourseQuestionLoadNotice('NRS', { status: 'failed', loadedAt: 5, error: '' });
-  assert.match(stale, /may be out of date/);
-  const waiting = context.renderAdminCourseQuestionLoadNotice('NRS', { status: 'waiting', loadedAt: 0, error: '' });
-  assert.match(waiting, /Saving your changes first/);
-  assert.doesNotMatch(waiting, /Retry/);
-});
-
 test("Create Test says when the student's question download failed", () => {
   const context = makeContext();
   assert.strictEqual(context.renderStudentQuestionReadNotice({ status: 'success', error: '' }), '');
@@ -258,7 +205,6 @@ const loadContext = ({ hydrate, busy = () => false }) => {
   `, context);
   vm.runInContext(topLevelFunction('rerenderAdminQuestionsForCourse'), context);
   vm.runInContext(topLevelFunction('loadAdminCourseQuestions'), context);
-  vm.runInContext(topLevelFunction('requestAdminCourseQuestions'), context);
   return { context, renders, timers };
 };
 
@@ -286,17 +232,6 @@ test('a load blocked by unsaved edits waits and tries again, instead of being sk
   await context.loadAdminCourseQuestions('NRS');
   assert.strictEqual(context.loads.get('nrs').status, 'waiting');
   assert.strictEqual(timers.length, 1, 'a retry is scheduled');
-});
-
-test('two renders asking for the same course start one download', async () => {
-  let calls = 0;
-  const { context, timers } = loadContext({ hydrate: async () => { calls += 1; return true; } });
-  assert.strictEqual(context.requestAdminCourseQuestions('NRS').status, 'loading');
-  assert.strictEqual(context.requestAdminCourseQuestions('NRS').status, 'loading');
-  assert.strictEqual(timers.length, 1);
-  await timers[0]();
-  await new Promise((resolve) => { setImmediate(resolve); });
-  assert.strictEqual(calls, 1);
 });
 
 test('the admin data refresh no longer downloads the question bank', () => {

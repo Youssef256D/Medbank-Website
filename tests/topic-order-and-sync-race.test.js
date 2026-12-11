@@ -22,19 +22,6 @@ const topLevelFunction = (name) => {
 // Arrays built inside the vm context have another Array prototype.
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
-test('moveCourseTopic moves to top, up and down, and refuses impossible moves', () => {
-  const context = vm.createContext({});
-  vm.runInContext(topLevelFunction('moveCourseTopic'), context);
-  const topics = ['A', 'B', 'C', 'D'];
-  assert.deepStrictEqual(plain(context.moveCourseTopic(topics, 2, 'top')), ['C', 'A', 'B', 'D']);
-  assert.deepStrictEqual(plain(context.moveCourseTopic(topics, 2, 'up')), ['A', 'C', 'B', 'D']);
-  assert.deepStrictEqual(plain(context.moveCourseTopic(topics, 1, 'down')), ['A', 'C', 'B', 'D']);
-  assert.strictEqual(context.moveCourseTopic(topics, 0, 'up'), topics);
-  assert.strictEqual(context.moveCourseTopic(topics, 0, 'top'), topics);
-  assert.strictEqual(context.moveCourseTopic(topics, 3, 'down'), topics);
-  assert.deepStrictEqual(topics, ['A', 'B', 'C', 'D'], 'input list is not changed');
-});
-
 test('a save made while a send is in flight is kept and sent next', async () => {
   const sent = [];
   let releaseFirstSend;
