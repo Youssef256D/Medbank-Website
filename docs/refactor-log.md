@@ -2,6 +2,18 @@
 
 Moved from `AGENTS.md` §7 on 2026-10-03 so it is no longer loaded into every agent session. Add new entries at the top. Before editing an area, search this file for the function, table, or file you are touching — many entries hold load-bearing "do not" warnings.
 
+### 2026-12-12 — ER Shift removed everywhere
+Owner decision. Medbank-App removed the game and applied
+`20261212160000_remove_er_shift` to production (copied here, since this repo
+owns the history): the `er_*` tables, `user_er_shift_access`, every ER
+function, `organizations.er_shift_enabled` and the `er_shift_everyone` flag
+are gone. Removed here: `ER_SHIFT_EVERYONE_FEATURE_KEY`, the
+`erShiftEveryone*` state, `loadErShiftEveryoneFlag` and its hydrate call, and
+`er-cases` from `ADMIN_DATA_PAGES` / `ADMIN_SUPER_ONLY_PAGES`.
+`profiles.training_stage` and `TRAINING_STAGES` stay: the stage outlived the
+game. Older entries below that mention ER Shift describe code that no
+longer exists.
+
 ### 2026-12-11 — Website admin removed; medbank-admin is the only admin
 Owner decision: one admin, the app's admin web build at
 `https://medbank-admin.pages.dev/` (Medbank-App, `ADMIN_WEB_ONLY=true`). An

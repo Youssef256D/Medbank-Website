@@ -202,7 +202,7 @@ function syncNativeAppBodyClass() {
 }
 
 syncNativeAppBodyClass();
-const ADMIN_DATA_PAGES = ["dashboard", "users", "results", "universities", "organizations", "hospitals", "device-limit", "er-cases", "payments", "payment-links", "mcq-subjects", "questions", "question-reports", "bulk-import", "notifications", "popups", "site-access", "activity", "logs", "admin-access"];
+const ADMIN_DATA_PAGES = ["dashboard", "users", "results", "universities", "organizations", "hospitals", "device-limit", "payments", "payment-links", "mcq-subjects", "questions", "question-reports", "bulk-import", "notifications", "popups", "site-access", "activity", "logs", "admin-access"];
 const ADMIN_COURSES_PLATFORM_PAGE = "video-courses";
 const ADMIN_COURSES_PLATFORM_SECTIONS = new Set(["overview", "builder", "approvals", "enrollments", "coupons", "suggestions", "announcements", "requests", "availability"]);
 const KNOWN_ADMIN_PAGES = new Set([...ADMIN_DATA_PAGES, ADMIN_COURSES_PLATFORM_PAGE]);
@@ -372,9 +372,6 @@ const SESSION_HIGHLIGHTER_DEFAULT = "yellow";
 const SESSION_HIGHLIGHTER_COLORS = new Set(["yellow", "red", "green"]);
 const COURSES_COMING_SOON_FEATURE_KEY = "courses_coming_soon";
 const STUDENT_AUTO_APPROVAL_FEATURE_KEY = "student_auto_approval";
-// Opens ER Shift (app only) to every account, whatever its college or stage.
-// The app's private.can_play_er_shift reads it (20261122150000_er_shift_everyone).
-const ER_SHIFT_EVERYONE_FEATURE_KEY = "er_shift_everyone";
 const STUDENT_AUTO_APPROVAL_MIGRATION_REQUIRED_MESSAGE = "Auto-approval needs the app_feature_flags table. Apply the pending Supabase migration first.";
 const STUDENT_AUTO_APPROVAL_SWEEP_MIN_INTERVAL_MS = 15000;
 const COURSES_COMING_SOON_MIGRATION_REQUIRED_MESSAGE = "Courses availability is not installed in Supabase yet. Apply the latest database migration, then refresh the admin dashboard.";
@@ -639,13 +636,6 @@ const state = {
   studentAutoApprovalSaving: false,
   studentAutoApprovalLoadedAt: 0,
   studentAutoApprovalError: "",
-  // ER Shift for everyone (app_feature_flags.er_shift_everyone). Null until
-  // the first successful read, so the switch never guesses.
-  erShiftEveryoneEnabled: null,
-  erShiftEveryoneLoading: false,
-  erShiftEveryoneSaving: false,
-  erShiftEveryoneLoadedAt: 0,
-  erShiftEveryoneError: "",
   // Auto MCQ access for new students (app_feature_flags.student_auto_mcq_access).
   // Enabled is null until the first successful read; the held count is the
   // server's exact count, null until read.
@@ -4889,7 +4879,7 @@ function readProfileMcqHoldFields(profile) {
 
 // `profiles.training_stage` (app migration 20261120090000_er_shift_graduates):
 // a medicine graduate's stage — Intern year 1/2 (Imtiyaz) or Junior/Senior
-// resident — or null while studying. It alone opens ER Shift in the app. The
+// resident — or null while studying. The
 // database keeps it for medicine only and moves a graduate to the last term.
 const TRAINING_STAGES = [
   { value: "intern_1", label: "Intern year 1 (Imtiyaz)" },
@@ -6101,50 +6091,6 @@ async function loadStudentAutoApprovalFlag(options = {}) {
     return false;
   } finally {
     state.studentAutoApprovalLoading = false;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// ER Shift for everyone
-//
-// A site-wide admin switch (`app_feature_flags` -> `er_shift_everyone`). ER
-// Shift itself lives only in the app; the database's private.can_play_er_shift
-// lets every account in while this is on. The website only reads and writes
-// the switch, on the admin Users page settings next to auto-approval.
-// ---------------------------------------------------------------------------
-
-async function loadErShiftEveryoneFlag(options = {}) {
-  const force = Boolean(options?.force);
-  if (state.erShiftEveryoneLoading && !force) {
-    return !state.erShiftEveryoneError;
-  }
-  if (!force && state.erShiftEveryoneLoadedAt) {
-    return true;
-  }
-  const client = getRelationalClient();
-  if (!client || getCurrentUser()?.role !== "admin") {
-    return false;
-  }
-  state.erShiftEveryoneLoading = true;
-  try {
-    const row = await runRelationalQueryWithTimeout(
-      client
-        .from("app_feature_flags")
-        .select("feature_key,enabled")
-        .eq("feature_key", ER_SHIFT_EVERYONE_FEATURE_KEY)
-        .maybeSingle(),
-      "ER Shift switch check timed out.",
-    );
-    // No row means the migration is not applied yet: hide the switch.
-    state.erShiftEveryoneEnabled = row ? Boolean(row.enabled) : null;
-    state.erShiftEveryoneLoadedAt = Date.now();
-    state.erShiftEveryoneError = "";
-    return true;
-  } catch (error) {
-    state.erShiftEveryoneError = getErrorMessage(error, "Could not check the ER Shift switch.");
-    return false;
-  } finally {
-    state.erShiftEveryoneLoading = false;
   }
 }
 
@@ -22361,7 +22307,6 @@ async function refreshAdminDataSnapshot(user, options = {}) {
     hydrateTasks.push(hydrateRelationalNotifications(user));
     hydrateTasks.push(loadCoursesComingSoonFlag({ force }).catch(() => false));
     hydrateTasks.push(loadStudentAutoApprovalFlag({ force }).catch(() => false));
-    hydrateTasks.push(loadErShiftEveryoneFlag({ force }).catch(() => false));
     hydrateTasks.push(loadStudentAutoMcqAccessFlag({ force }).catch(() => false));
     if (activeAdminPage === "users") {
       hydrateTasks.push(loadMcqAccessHeldCount().catch(() => null));
@@ -31544,7 +31489,7 @@ const ADMIN_PERMISSIONS = [
 ];
 const ADMIN_PERMISSION_IDS = ADMIN_PERMISSIONS.map((permission) => permission.id);
 // Super admins only, whatever areas an admin has.
-const ADMIN_SUPER_ONLY_PAGES = new Set(["site-access", "admin-access", "er-cases"]);
+const ADMIN_SUPER_ONLY_PAGES = new Set(["site-access", "admin-access"]);
 // A page shows when the admin holds any one of these actions.
 const ADMIN_PAGE_PERMISSIONS = {
   users: ["users.create", "users.edit", "users.access", "users.password", "users.delete"],

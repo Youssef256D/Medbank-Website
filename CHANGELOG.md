@@ -9,6 +9,11 @@ hosted Supabase is the source of truth.
 
 ## [Unreleased]
 
+### 2026-12-12 — ER Shift removed
+- ER Shift is gone from the app and the database (owner decision). The
+  website's leftovers went with it: the "ER Shift for everyone" switch read
+  and the `er-cases` admin page names.
+
 ### 2026-12-11 — The website no longer has an admin
 - Every admin page now lives at **medbank-admin.pages.dev** (the MedBank app's
   admin web build). The website is for students and the MCQ Bank only.
